@@ -80,3 +80,45 @@ def test_non_integer_mismatch_limit():
 def test_empty_guide():
     with pytest.raises(ValueError):
         align_sequence("", "ATGC")
+
+
+def test_forward_coordinate_mapping():
+    results = align_sequence("ATGC", "TTATGCAA", 0)
+
+    match = next(
+        result for result in results
+        if result["strand"] == "forward"
+        and result["target"] == "ATGC"
+    )
+
+    assert match["start"] == 2
+    assert match["end"] == 6
+
+
+def test_reverse_coordinate_mapping():
+    results = align_sequence("AAGC", "AAGCTTGC", 0)
+
+    match = next(
+        result for result in results
+        if result["strand"] == "reverse"
+        and result["target"] == "AAGC"
+    )
+
+    assert match["position"] == 2
+    assert match["start"] == 2
+    assert match["end"] == 6
+
+
+def test_coordinate_mapping_length():
+    results = align_sequence("ATGC", "TTATGCAA", 0)
+
+    for result in results:
+        assert result["end"] - result["start"] == 4
+
+
+def test_coordinates_within_target_bounds():
+    target = "ATGCGTAC"
+    results = align_sequence("ATGC", target, 3)
+
+    for result in results:
+        assert 0 <= result["start"] < result["end"] <= len(target)

@@ -28,6 +28,10 @@ def align_sequence(
     Find potential matching regions in a target DNA sequence.
 
     Searches both forward and reverse-complement strands.
+
+    Coordinates:
+        start: 0-based inclusive coordinate in original target.
+        end: 0-based exclusive coordinate in original target.
     """
 
     guide = normalize_sequence(guide)
@@ -47,6 +51,9 @@ def align_sequence(
 
     results = []
 
+    target_length = len(target)
+    guide_length = len(guide)
+
     strands = {
         "forward": target,
         "reverse": reverse_complement(target)
@@ -54,16 +61,26 @@ def align_sequence(
 
     for strand_name, sequence in strands.items():
 
-        for i in range(len(sequence) - len(guide) + 1):
+        for i in range(len(sequence) - guide_length + 1):
 
-            window = sequence[i:i + len(guide)]
+            window = sequence[i:i + guide_length]
 
             mismatches = count_mismatches(guide, window)
 
             if mismatches <= max_mismatches:
 
+                if strand_name == "forward":
+                    start = i
+                    end = i + guide_length
+
+                else:
+                    start = target_length - (i + guide_length)
+                    end = target_length - i
+
                 results.append({
                     "position": i,
+                    "start": start,
+                    "end": end,
                     "strand": strand_name,
                     "target": window,
                     "mismatches": mismatches
