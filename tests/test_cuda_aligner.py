@@ -45,3 +45,17 @@ def test_non_string_input():
 def test_empty_sequences():
     with pytest.raises(ValueError):
         count_mismatches_cuda("", "")
+
+
+def test_large_sequence():
+    guide = "A" * 1000
+    target = "A" * 990 + "C" * 10
+
+    assert count_mismatches_cuda(guide, target) == 10
+
+
+def test_multiple_cuda_blocks():
+    guide = "A" * 1024
+    target = "T" * 1024
+
+    assert count_mismatches_cuda(guide, target) == 1024
