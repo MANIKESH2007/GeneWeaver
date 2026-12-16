@@ -11,6 +11,7 @@ from geneweaver.processing.sequence_processor import (
 def _count_mismatches_cuda(guide_array, target_array, results):
     """
     Compare DNA bases in parallel using CUDA threads.
+    Each thread processes one DNA position.
     """
 
     index = cuda.grid(1)
@@ -22,13 +23,28 @@ def _count_mismatches_cuda(guide_array, target_array, results):
             results[index] = 0
 
 
-def count_mismatches_cuda(guide: str, target: str) -> int:
+def count_mismatches_cuda(
+    guide: str,
+    target: str,
+    threads_per_block: int = 256
+) -> int:
     """
-    Count DNA mismatches using CUDA with explicit memory transfers.
+    Count DNA mismatches using configurable CUDA thread blocks.
     """
 
     if not isinstance(guide, str) or not isinstance(target, str):
         raise TypeError("Guide and target must be strings.")
+
+    if (
+        not isinstance(threads_per_block, int)
+        or isinstance(threads_per_block, bool)
+    ):
+        raise TypeError("threads_per_block must be an integer.")
+
+    if not 1 <= threads_per_block <= 1024:
+        raise ValueError(
+            "threads_per_block must be between 1 and 1024."
+        )
 
     guide = normalize_sequence(guide)
     target = normalize_sequence(target)
@@ -61,7 +77,7 @@ def count_mismatches_cuda(guide: str, target: str) -> int:
 
     results_host = np.zeros(len(guide), dtype=np.int32)
 
-    # Step 2: Transfer input arrays to device memory
+    # Step 2: Transfer data to device memory
     guide_device = cuda.to_device(guide_host)
     target_device = cuda.to_device(target_host)
 
@@ -69,21 +85,21 @@ def count_mismatches_cuda(guide: str, target: str) -> int:
         len(guide), dtype=np.int32
     )
 
-    # Step 3: Configure CUDA execution
-    threads_per_block = 256
-
+    # Step 3: Calculate CUDA grid configuration
     blocks_per_grid = (
         len(guide) + threads_per_block - 1
     ) // threads_per_block
 
     # Step 4: Execute CUDA kernel
-    _count_mismatches_cuda[blocks_per_grid, threads_per_block](
+    _count_mismatches_cuda[
+        blocks_per_grid, threads_per_block
+    ](
         guide_device,
         target_device,
         results_device
     )
 
-    # Step 5: Transfer results back to host memory
+    # Step 5: Copy results back to host
     results_device.copy_to_host(results_host)
 
     # Step 6: Calculate total mismatches

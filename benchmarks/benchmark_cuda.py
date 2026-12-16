@@ -9,12 +9,14 @@ from geneweaver.alignment.cuda_aligner import count_mismatches_cuda
 
 # Benchmark configuration
 SEQUENCE_LENGTHS = [256, 1024, 4096]
+THREAD_CONFIGURATIONS = [64, 128, 256, 512]
+
 ITERATIONS = 3
 RUNS = 3
 
 
-def benchmark(function, guide, target):
-    """Measure average execution time using multiple runs."""
+def benchmark(function, guide, target, threads=None):
+    """Measure median execution time."""
 
     times = []
 
@@ -22,7 +24,14 @@ def benchmark(function, guide, target):
         start = time.perf_counter()
 
         for _ in range(ITERATIONS):
-            function(guide, target)
+            if threads is None:
+                function(guide, target)
+            else:
+                function(
+                    guide,
+                    target,
+                    threads_per_block=threads
+                )
 
         elapsed = time.perf_counter() - start
         times.append(elapsed / ITERATIONS)
@@ -32,7 +41,7 @@ def benchmark(function, guide, target):
 
 def main():
 
-    print("========== CUDA BENCHMARK ==========")
+    print("========== CUDA OPTIMIZATION BENCHMARK ==========")
 
     print(f"CUDA available: {cuda.is_available()}")
     print("Execution mode: Numba CUDA Simulator / CPU")
@@ -41,42 +50,49 @@ def main():
 
         print(f"\nSequence length: {length:,}")
 
-        # Generate DNA sequences
         guide = "ACGT" * (length // 4)
         target = "ACGA" * (length // 4)
 
-        # Verify both implementations
         cpu_result = count_mismatches(guide, target)
-        cuda_result = count_mismatches_cuda(guide, target)
 
-        assert cpu_result == cuda_result
-
-        print(f"Mismatches: {cpu_result}")
-        print("Results verified: Both implementations match.")
-
-        # Measure CPU execution
         cpu_time = benchmark(
             count_mismatches,
             guide,
             target
         )
 
-        # Measure CUDA execution
-        cuda_time = benchmark(
-            count_mismatches_cuda,
-            guide,
-            target
-        )
+        print(f"CPU mismatches: {cpu_result}")
+        print(f"CPU time: {cpu_time * 1000:.4f} ms")
 
-        print(f"CPU time:   {cpu_time * 1000:.4f} ms")
-        print(f"CUDA time:  {cuda_time * 1000:.4f} ms")
+        print("\nCUDA thread configuration results:")
 
-        slowdown = cuda_time / cpu_time
+        for threads in THREAD_CONFIGURATIONS:
 
-        print(f"CUDA simulation slowdown: {slowdown:.2f}x")
+            cuda_result = count_mismatches_cuda(
+                guide,
+                target,
+                threads_per_block=threads
+            )
 
-    print("\n====================================")
-    print("Benchmark completed.")
+            assert cpu_result == cuda_result
+
+            cuda_time = benchmark(
+                count_mismatches_cuda,
+                guide,
+                target,
+                threads=threads
+            )
+
+            slowdown = cuda_time / cpu_time
+
+            print(
+                f"Threads: {threads:3d} | "
+                f"CUDA time: {cuda_time * 1000:.4f} ms | "
+                f"Slowdown: {slowdown:.2f}x"
+            )
+
+    print("\n=================================================")
+    print("Optimization benchmark completed.")
 
 
 if __name__ == "__main__":

@@ -59,3 +59,34 @@ def test_multiple_cuda_blocks():
     target = "T" * 1024
 
     assert count_mismatches_cuda(guide, target) == 1024
+
+def test_cuda_64_threads():
+    assert count_mismatches_cuda(
+        "A" * 256,
+        "T" * 256,
+        threads_per_block=64
+    ) == 256
+
+
+def test_cuda_128_threads():
+    assert count_mismatches_cuda(
+        "A" * 512,
+        "T" * 512,
+        threads_per_block=128
+    ) == 512
+
+
+def test_cuda_256_threads():
+    assert count_mismatches_cuda(
+        "A" * 1024,
+        "T" * 1024,
+        threads_per_block=256
+    ) == 1024
+
+
+def test_cuda_512_threads():
+    assert count_mismatches_cuda(
+        "A" * 2048,
+        "T" * 2048,
+        threads_per_block=512
+    ) == 2048
