@@ -90,3 +90,24 @@ def test_cuda_512_threads():
         "T" * 2048,
         threads_per_block=512
     ) == 2048
+
+
+def test_cuda_non_power_of_two_threads():
+    guide = "A" * 300
+    target = "T" * 300
+
+    assert count_mismatches_cuda(
+        guide,
+        target,
+        threads_per_block=100
+    ) == 300
+
+def test_cuda_odd_threads_with_partial_block():
+    guide = "A" * 250
+    target = "T" * 250
+
+    assert count_mismatches_cuda(
+        guide,
+        target,
+        threads_per_block=99
+    ) == 250

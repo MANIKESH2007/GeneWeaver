@@ -1,5 +1,5 @@
 import numpy as np
-from numba import cuda
+from numba import cuda, int32
 
 from geneweaver.processing.sequence_processor import (
     normalize_sequence,
@@ -8,19 +8,46 @@ from geneweaver.processing.sequence_processor import (
 
 
 @cuda.jit
-def _count_mismatches_cuda(guide_array, target_array, results):
+def _count_mismatches_cuda(guide_array, target_array, partial_results):
     """
-    Compare DNA bases in parallel using CUDA threads.
-    Each thread processes one DNA position.
+    Count mismatches using CUDA shared memory reduction.
+    Each block produces one partial mismatch count.
     """
 
     index = cuda.grid(1)
+    thread_id = cuda.threadIdx.x
+    block_id = cuda.blockIdx.x
+    block_size = cuda.blockDim.x
+
+    # Shared memory for mismatch values
+    shared = cuda.shared.array(shape=1024, dtype=int32)
+
+    # Each thread compares one DNA position
+    mismatch = 0
 
     if index < len(guide_array):
         if guide_array[index] != target_array[index]:
-            results[index] = 1
-        else:
-            results[index] = 0
+            mismatch = 1
+
+    shared[thread_id] = mismatch
+
+    cuda.syncthreads()
+
+    # Reduce mismatch values inside the block
+    active = block_size
+
+    while active > 1:
+        half = (active + 1) // 2
+
+        if thread_id < active // 2:
+            shared[thread_id] += shared[thread_id + half]
+
+        cuda.syncthreads()
+        active = half
+
+    # One result per block
+    if thread_id == 0:
+        partial_results[block_id] = shared[0]
 
 
 def count_mismatches_cuda(
@@ -29,7 +56,7 @@ def count_mismatches_cuda(
     threads_per_block: int = 256
 ) -> int:
     """
-    Count DNA mismatches using configurable CUDA thread blocks.
+    Count DNA mismatches using CUDA shared memory reduction.
     """
 
     if not isinstance(guide, str) or not isinstance(target, str):
@@ -66,7 +93,7 @@ def count_mismatches_cuda(
     if len(guide) == 0:
         return 0
 
-    # Step 1: Prepare host arrays
+    # Prepare host arrays
     guide_host = np.frombuffer(
         guide.encode("ascii"), dtype=np.uint8
     ).copy()
@@ -75,32 +102,32 @@ def count_mismatches_cuda(
         target.encode("ascii"), dtype=np.uint8
     ).copy()
 
-    results_host = np.zeros(len(guide), dtype=np.int32)
-
-    # Step 2: Transfer data to device memory
+    # Transfer input arrays
     guide_device = cuda.to_device(guide_host)
     target_device = cuda.to_device(target_host)
 
-    results_device = cuda.device_array(
-        len(guide), dtype=np.int32
-    )
-
-    # Step 3: Calculate CUDA grid configuration
+    # Calculate grid dimensions
     blocks_per_grid = (
         len(guide) + threads_per_block - 1
     ) // threads_per_block
 
-    # Step 4: Execute CUDA kernel
+    # Allocate one result per block
+    partial_device = cuda.device_array(
+        blocks_per_grid,
+        dtype=np.int32
+    )
+
+    # Execute optimized kernel
     _count_mismatches_cuda[
         blocks_per_grid, threads_per_block
     ](
         guide_device,
         target_device,
-        results_device
+        partial_device
     )
 
-    # Step 5: Copy results back to host
-    results_device.copy_to_host(results_host)
+    # Copy partial results to CPU
+    partial_host = partial_device.copy_to_host()
 
-    # Step 6: Calculate total mismatches
-    return int(np.sum(results_host))
+    # Combine block results
+    return int(np.sum(partial_host))
